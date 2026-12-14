@@ -4479,7 +4479,7 @@ async fn checkpoint_sync_unaligned_anchor_envelope_import_fails() {
     let beacon_chain =
         BeaconChainBuilder::<DiskHarnessType<E>>::new(MinimalEthSpec, get_kzg(&spec))
             .chain_config(ChainConfig {
-                verify_envelope_payload_hash_in_backfill: false,
+                verify_envelope_payload_hash_on_cl: false,
                 ..ChainConfig::default()
             })
             .store(store)
