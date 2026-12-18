@@ -1103,22 +1103,26 @@ impl ProtoArray {
             .ok_or(Error::InvalidNodeIndex(head_index))?
             .root();
 
-        // Map the latest valid ancestor *hash* to a beacon block *root*, keeping it only if it
-        // is an ancestor of the head, at or above finalization.
-        let latest_valid_ancestor_root = op
-            .latest_valid_ancestor()
-            .and_then(|hash| self.execution_block_hash_to_beacon_block_root(&hash))
-            .filter(|&root| {
-                self.is_descendant(root, head_block_root)
-                    && self
-                        .is_finalized_checkpoint_or_descendant::<E>(root, best_finalized_checkpoint)
-            });
+        // Map the latest valid ancestor *hash* to a node that is an ancestor of the head, at or
+        // above finalization. An equivocation can put the same hash on another branch.
+        let latest_valid_index = op.latest_valid_ancestor().and_then(|hash| {
+            self.execution_block_hash_to_node_indices(&hash)
+                .into_iter()
+                .rev()
+                .find(|&index| {
+                    self.nodes.get(index).is_some_and(|node| {
+                        self.is_descendant(node.root(), head_block_root)
+                            && self.is_finalized_checkpoint_or_descendant::<E>(
+                                node.root(),
+                                best_finalized_checkpoint,
+                            )
+                    })
+                })
+        });
 
-        match latest_valid_ancestor_root {
+        match latest_valid_index {
             // The chain down to the latest valid block is condemned.
-            Some(root) => {
-                let latest_valid_index =
-                    *self.indices.get(&root).ok_or(Error::NodeUnknown(root))?;
+            Some(latest_valid_index) => {
                 self.find_deepest_executed_node(head_index, latest_valid_index)
             }
             // The head was judged directly but the latest valid hash is unusable (junk or
@@ -2341,22 +2345,6 @@ impl ProtoArray {
                 | ExecutionStatus::Irrelevant(_)
                 | ExecutionStatus::NotYetRevealed(_) => false,
             })
-    }
-
-    /// Returns the first *beacon block root* which contains an execution payload with the given
-    /// `block_hash`, if any.
-    pub fn execution_block_hash_to_beacon_block_root(
-        &self,
-        block_hash: &ExecutionBlockHash,
-    ) -> Option<Hash256> {
-        self.nodes
-            .iter()
-            .rev()
-            .find(|node| match node.block_hash() {
-                PayloadBlockHash::Hash(node_block_hash) => node_block_hash == *block_hash,
-                PayloadBlockHash::PreMerge => false,
-            })
-            .map(|node| node.root())
     }
 
     /// Returns all nodes that have zero children and are descended from the finalized checkpoint.

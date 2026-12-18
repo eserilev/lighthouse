@@ -2567,3 +2567,96 @@ mod test_find_head {
         }
     }
 }
+
+#[cfg(test)]
+mod test_invalidation {
+    use super::*;
+    use types::MainnetEthSpec;
+
+    fn root(i: u64) -> Hash256 {
+        Hash256::from_low_u64_be(i + 1)
+    }
+
+    fn hash(i: u64) -> ExecutionBlockHash {
+        ExecutionBlockHash::from_root(root(i))
+    }
+
+    // 0 <- x1 <- a <- b
+    //   <- x2
+    // x1 and x2 share a payload. x2 is newer.
+    #[test]
+    fn latest_valid_ancestor_on_equivocating_payload() {
+        let mut spec = MainnetEthSpec::default_spec();
+        spec.gloas_fork_epoch = None;
+        let checkpoint = Checkpoint {
+            epoch: Epoch::new(0),
+            root: root(0),
+        };
+        let shuffling_id = AttestationShufflingId::from_components(Epoch::new(0), Hash256::zero());
+        let mut fork_choice = ProtoArrayForkChoice::new::<MainnetEthSpec>(
+            Slot::new(0),
+            Slot::new(0),
+            Hash256::zero(),
+            checkpoint,
+            checkpoint,
+            shuffling_id.clone(),
+            shuffling_id.clone(),
+            ExecutionStatus::irrelevant(),
+            None,
+            None,
+            0,
+            &spec,
+        )
+        .unwrap();
+
+        let x1 = root(1);
+        let x2 = root(2);
+        let a = root(3);
+        let b = root(4);
+        for (slot, block_root, parent_root, block_hash) in [
+            (1, x1, root(0), hash(1)),
+            (1, x2, root(0), hash(1)),
+            (2, a, x1, hash(3)),
+            (3, b, a, hash(4)),
+        ] {
+            let block = Block {
+                slot: Slot::new(slot),
+                root: block_root,
+                parent_root: Some(parent_root),
+                state_root: Hash256::zero(),
+                target_root: Hash256::zero(),
+                current_epoch_shuffling_id: shuffling_id.clone(),
+                next_epoch_shuffling_id: shuffling_id.clone(),
+                justified_checkpoint: checkpoint,
+                finalized_checkpoint: checkpoint,
+                execution_status: ExecutionStatus::Optimistic(block_hash),
+                unrealized_justified_checkpoint: None,
+                unrealized_finalized_checkpoint: None,
+                execution_payload_parent_hash: None,
+                execution_payload_block_hash: None,
+                proposer_index: Some(0),
+                payload_received: false,
+            };
+            fork_choice
+                .process_block::<MainnetEthSpec>(block, Slot::new(slot), &spec, Duration::ZERO)
+                .unwrap();
+        }
+
+        fork_choice
+            .process_execution_payload_invalidation::<MainnetEthSpec>(
+                &InvalidationOperation::InvalidateMany {
+                    head_hash: hash(4),
+                    always_invalidate_head: true,
+                    latest_valid_ancestor: hash(1),
+                },
+                checkpoint,
+            )
+            .unwrap();
+
+        let status = |block_root| fork_choice.get_block(&block_root).unwrap().execution_status;
+        assert_eq!(status(x1), ExecutionStatus::Optimistic(hash(1)));
+        assert_eq!(status(x2), ExecutionStatus::Optimistic(hash(1)));
+        assert_eq!(status(a), ExecutionStatus::Invalid(hash(3)));
+        assert_eq!(status(b), ExecutionStatus::Invalid(hash(4)));
+    }
+}
