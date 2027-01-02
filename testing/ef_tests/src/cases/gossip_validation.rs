@@ -30,7 +30,7 @@ use types::{
     ForkName, ForkVersionDecode, Hash256, PartialDataColumn, PartialDataColumnFulu,
     PartialDataColumnGloas, PartialDataColumnGroupId, PartialDataColumnHeader,
     PartialDataColumnSidecarFulu, PartialDataColumnSidecarGloas, PayloadAttestationMessage,
-    ProposerSlashing, SignedAggregateAndProof, SignedAggregateAndProofElectra,
+    ProposerSlashingBase, SignedAggregateAndProof, SignedAggregateAndProofElectra,
     SignedAggregateAndProofGloas, SignedBeaconBlock, SignedBlsToExecutionChange,
     SignedContributionAndProof, SignedExecutionPayloadBid, SignedExecutionPayloadEnvelope,
     SignedProposerPreferences, SignedVoluntaryExit, SingleAttestation, Slot, SubnetId,
@@ -571,11 +571,11 @@ impl<E: EthSpec> GossipTester<E> {
         message_id: MessageId,
         peer_id: PeerId,
     ) -> Result<(), Error> {
-        let slashing: ProposerSlashing =
+        let slashing: ProposerSlashingBase =
             ssz_decode_file(&path.join(format!("{}.ssz_snappy", message_meta.message)))?;
 
         self.network_beacon_processor
-            .process_gossip_proposer_slashing(message_id, peer_id, slashing);
+            .process_gossip_proposer_slashing(message_id, peer_id, slashing.into());
         Ok(())
     }
 
@@ -587,6 +587,7 @@ impl<E: EthSpec> GossipTester<E> {
         message_id: MessageId,
         peer_id: PeerId,
     ) -> Result<(), Error> {
+        self.set_message_time(message_meta)?;
         let ssz_path = path.join(format!("{}.ssz_snappy", message_meta.message));
         let slashing: AttesterSlashing<E> = if fork_name.gloas_enabled() {
             ssz_decode_file(&ssz_path).map(AttesterSlashing::Gloas)?
@@ -1207,8 +1208,10 @@ impl<E: EthSpec> GossipTester<E> {
         }
 
         let execution_payload = envelope.payload();
-        // Only replayed envelope messages populate the observed payload cache, which lets
-        // `ignore_parent_block_hash_unknown` import a parent payload whose hash is not yet known.
+        self.harness
+            .chain
+            .observed_execution_payloads
+            .insert_for_testing(execution_payload.block_hash, execution_payload.gas_limit);
         self.harness
             .chain
             .store

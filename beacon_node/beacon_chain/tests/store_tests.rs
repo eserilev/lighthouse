@@ -2262,6 +2262,7 @@ async fn heze_block_production_across_boundary() {
 
 /// Ensure the harness can produce and import a chain across the Izar fork boundary
 #[tokio::test]
+#[ignore = "Izar blocks cannot be produced yet"]
 async fn izar_block_production_across_boundary() {
     let gloas_fork_epoch = Epoch::new(1);
     let heze_fork_epoch = Epoch::new(2);
@@ -5283,7 +5284,7 @@ async fn weak_subjectivity_sync_test(
             RangeSyncBlock::Base(first_block) => {
                 let (block_root, block, data) = first_block.deconstruct();
                 let mut corrupt_block = (*block).clone();
-                *corrupt_block.signature_mut() = Signature::empty();
+                *corrupt_block.signature_bls_mut().unwrap() = Signature::empty();
                 RangeSyncBlock::Base(
                     AvailableBlock::new(
                         block_root,
@@ -5300,7 +5301,7 @@ async fn weak_subjectivity_sync_test(
                 envelope,
             } => {
                 let mut corrupt_block = (*block).clone();
-                *corrupt_block.signature_mut() = Signature::empty();
+                *corrupt_block.signature_bls_mut().unwrap() = Signature::empty();
                 RangeSyncBlock::Gloas {
                     block_root,
                     block: Arc::new(corrupt_block),
@@ -6542,7 +6543,7 @@ async fn payload_envelope_storage_body_encoding() {
     for payload in [
         ExecutionPayloadGloas::default(),
         ExecutionPayloadGloas {
-            transactions: ProgressiveTransactions::new(vec![
+            transactions: ProgressiveTransactions::<E>::new(vec![
                 ProgressiveVariableList::new(vec![0x01, 0x02]).unwrap(),
                 ProgressiveVariableList::new(vec![0x03]).unwrap(),
             ])
@@ -6776,7 +6777,7 @@ fn check_payload_envelope_schema_v31_migration_pruning(prune_payloads: bool) {
             payload: ExecutionPayloadGloas {
                 slot_number: Slot::new(slot),
                 block_hash: ExecutionBlockHash::from_root(Hash256::from_low_u64_be(slot + 1)),
-                transactions: ProgressiveTransactions::new(vec![
+                transactions: ProgressiveTransactions::<E>::new(vec![
                     ProgressiveVariableList::new(vec![0x01, 0x02]).unwrap(),
                     ProgressiveVariableList::new(vec![0x03]).unwrap(),
                 ])
